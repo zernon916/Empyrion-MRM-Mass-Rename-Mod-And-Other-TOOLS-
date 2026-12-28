@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Mass Rename</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101b2b;color:#e4edf8;font:16px Arial,sans-serif}main{max-width:1150px;margin:auto;padding:18px}h1{color:#ffeaa0;margin:0 0 14px}h2{font-size:18px;margin:0 0 10px;color:#9bd3ff}.grid{display:grid;grid-template-columns:1fr 1.3fr;gap:12px}.panel{background:#19283c;border:1px solid #34516d;border-radius:7px;padding:12px;margin-bottom:12px}select,input,button{font:inherit;color:inherit;background:#101e30;border:1px solid #476681;border-radius:4px;padding:7px}select,input[type=text]{width:100%}button{cursor:pointer;background:#263e56}button:hover{background:#355775}button:disabled{opacity:.5}label{display:block;margin:7px 0}.scroll{max-height:300px;overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:6px;border-bottom:1px solid #34516d;overflow-wrap:anywhere}.muted{color:#a2b5ca;font-size:13px}.tags{display:flex;flex-wrap:wrap;gap:5px}.tags button{font-size:13px;padding:5px}.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}pre{white-space:pre-wrap}input[type=checkbox]{accent-color:#6abfff}
+</style></head><body><main>
+<h1>Mass Rename</h1><div class="grid"><section>
+<div class="panel"><h2>1. Structure</h2><select id="structures"></select><p class="muted" id="shipTag"></p></div>
+<div class="panel"><h2>2. Control Panel group</h2><select id="groups"></select><p class="muted" id="groupInfo"></p></div>
+<div class="panel"><h2>3. Devices</h2><button id="all">Select all</button> <button id="none">Clear</button><div id="devices" class="scroll"></div></div>
+</section><section>
+<div class="panel"><h2>4. Naming</h2>
+<label>Operation <select id="mode"><option value="rename">Rename</option><option value="color">Color only</option><option value="both">Rename + color</option></select></label>
+<label>Template <input type="text" id="template" value="$SN Device ###"></label>
+<label>Starting number <input type="number" id="start" value="0" min="0" step="1"></label>
+<div class="tags" id="tags"></div>
+<label>Name color <input id="color" type="color" value="#55aaff"></label>
+<p class="muted">Color uses name markup. The game may display it differently.</p>
+</div><div class="panel"><h2>5. Live preview</h2>
+<div class="scroll"><table><thead><tr><th>Position</th><th>Current</th><th>Proposed</th></tr></thead><tbody id="preview"></tbody></table></div>
+<p id="count" class="muted"></p><button id="apply">Confirm and apply</button><pre id="result"></pre></div>
+</section></div></main>
+<script>
+const el=id=>document.getElementById(id);
+let structures=[], devices=[], checked=new Set(), commands=[];
+const tagColors={RED:'#FF5555',GREEN:'#55FF55',BLUE:'#5599FF',YELLOW:'#FFFF55',WHITE:'#FFFFFF'};
+const tags=['#','##','###','$SN','$SID','{name}','{n}','{x}','{y}','{z}','$RED','$GREEN','$BLUE','$YELLOW','$WHITE','[-]'];
+function option(sel,text,value){const o=document.createElement('option');o.textContent=text;o.value=value;sel.appendChild(o)}
+function structure(){return structures[Number(el('structures').value)]}
+function groupLabel(name){return (name||'').replace(/^CPG[\s:_-]*/i,'')||'Unnamed group'}
+function loadGroups(){const s=structure(), g=el('groups');g.replaceChildren();el('shipTag').textContent=s?'$SN = '+(s.name||('Structure '+s.id)):'';(s?s.groups:[]).forEach((v,i)=>option(g,groupLabel(v.name)+' ('+v.devices.length+')',i));loadDevices()}
+function loadDevices(){const s=structure(),g=s&&s.groups[Number(el('groups').value)];devices=g?g.devices.slice().sort((a,b)=>a.z-b.z||a.x-b.x||a.y-b.y):[];checked=new Set(devices.map((_,i)=>i));el('groupInfo').textContent=devices.length+' devices';renderDevices()}
+function displayName(d){return d.name||d.defaultName||'Unknown block'}
+function formattedName(raw){const root=document.createElement('span');root.title=raw||'';let color='',last=0;const re=/\[c\]|\[[0-9a-f]{6}(?:[0-9a-f]{2})?\]|\[-\]|<color=#[0-9a-f]{6}(?:[0-9a-f]{2})?>|<\/color>/gi;let m;function add(text){if(!text)return;const span=document.createElement('span');span.textContent=text;if(color)span.style.color=color;root.append(span)}while((m=re.exec(raw||''))){add(raw.slice(last,m.index));const tag=m[0];if(/^\[c\]$/i.test(tag))color='#ffffff';else if(tag==='[-]'||/^<\/color>$/i.test(tag))color='';else color='#'+tag.replace(/[^0-9a-f]/gi,'').replace(/^color/i,'');if(tag[0]==='<'&&tag[1]!=='/')color=tag.match(/#[0-9a-f]{6}(?:[0-9a-f]{2})?/i)[0];last=re.lastIndex}add((raw||'').slice(last));return root}
+function renderDevices(){const box=el('devices');box.replaceChildren();devices.forEach((d,i)=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=checked.has(i);c.onchange=()=>{if(c.checked)checked.add(i);else checked.delete(i);preview()};l.append(c,document.createTextNode(' '),formattedName(displayName(d)),document.createTextNode((d.name?'':' (default)')+'  ['+d.x+', '+d.y+', '+d.z+']'));box.append(l)});preview()}
+function expand(d,n){const mode=el('mode').value,s=structure();let name=mode==='color'?displayName(d):el('template').value.replace(/#+|\$SID|\$SN|\$(RED|GREEN|BLUE|YELLOW|WHITE)|\{(name|n|x|y|z)\}|<\/color>/gi,t=>{if(t[0]==='#')return String(n).padStart(t.length,'0');if(t.toUpperCase()==='$SID')return String(s.id);if(t.toUpperCase()==='$SN')return s.name||('Structure '+s.id);if(t.toLowerCase()==='</color>')return '[-]';if(t[0]==='$')return '[c]['+tagColors[t.slice(1).toUpperCase()].slice(1)+']';return {'{name}':displayName(d),'{n}':n,'{x}':d.x,'{y}':d.y,'{z}':d.z}[t.toLowerCase()]});
+name=name.replace(/<color=#([0-9a-f]{6,8})>/gi,(_,hex)=>'[c]['+hex.toUpperCase()+']').replace(/<\/color>/gi,'[-]');
+if(mode==='color'||mode==='both'){name=name.replace(/\[c\]|\[[0-9a-f]{6,8}\]|\[-\]/gi,'');name='[c]['+el('color').value.slice(1).toUpperCase()+']'+name}return name}
+function preview(){const body=el('preview');body.replaceChildren();commands=[];const s=structure();if(s){let n=Number(el('start').value)||0;devices.forEach((d,i)=>{if(!checked.has(i))return;const name=expand(d,n++);if(/[|\r\n]/.test(name))return;commands.push([s.id,d.x,d.y,d.z,name].join('|'));const tr=document.createElement('tr');const pos=document.createElement('td'),old=document.createElement('td'),proposed=document.createElement('td');pos.textContent=d.x+','+d.y+','+d.z;old.append(formattedName(displayName(d)));proposed.append(formattedName(name));tr.append(pos,old,proposed);body.append(tr)})}el('count').textContent=commands.length+' changes';el('apply').disabled=!commands.length}
+tags.forEach(t=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{const f=el('template');f.setRangeText(t,f.selectionStart,f.selectionEnd,'end');f.focus();preview()};el('tags').append(b)});
+el('structures').onchange=loadGroups;el('groups').onchange=loadDevices;
+['template','mode','color','start'].forEach(id=>el(id).oninput=preview);
+el('all').onclick=()=>{checked=new Set(devices.map((_,i)=>i));renderDevices()};el('none').onclick=()=>{checked.clear();renderDevices()};
+el('apply').onclick=async()=>{if(!confirm('Apply '+commands.length+' name changes?'))return;el('apply').disabled=true;try{const r=await fetch('/apply',{method:'POST',body:commands.join('\n')});el('result').textContent=await r.text()}catch(e){el('result').textContent=String(e)}};
+fetch('/data').then(r=>r.json()).then(data=>{structures=data;structures.forEach((s,i)=>option(el('structures'),s.name+' · '+s.distance+' m',i));loadGroups()}).catch(e=>el('result').textContent=String(e));
+</script></body></html>
