@@ -8,6 +8,12 @@ Type `!rename` in chat. The mod is a client mod for single-player testing. If th
 
 The web page supports device selection, live previews, color tags, and numbering. It shows player- and faction-owned structures near the player. The ownership filter is based on game faction data and has not been validated for every permission setting.
 
+## Install the single-player release
+
+Download `MRM-SinglePlayer-v1.7.zip` from [Releases](https://github.com/zernon916/Empyrion-MRM-Mass-Rename-Mod-And-Other-TOOLS-/releases/latest). Extract the `ScriptRename` folder into Empyrion's `Content/Mods` folder while the game is closed. Restart and type `!rename` in chat.
+
+See [INSTALL.md](INSTALL.md) for the full walkthrough and troubleshooting.
+
 ## Naming tags
 
 | Tag | Meaning |
