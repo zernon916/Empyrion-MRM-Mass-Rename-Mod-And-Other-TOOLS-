@@ -1,22 +1,22 @@
-# Single-player installation
+# Installation
 
-1. Exit Empyrion completely.
-2. Download `MRM-SinglePlayer-v1.7.zip` from the [latest release](https://github.com/zernon916/Empyrion-MRM-Mass-Rename-Mod-And-Other-TOOLS-/releases/latest).
-3. Extract the archive. It contains a `ScriptRename` folder with `ScriptRename.dll` and `ScriptRename_Info.yaml`.
-4. In Steam, right-click Empyrion, choose Properties, Installed Files, then Browse. Open `Content/Mods`.
-5. Copy the extracted `ScriptRename` folder into `Content/Mods`. If updating, back up the old folder first, then replace the two mod files.
-6. Restart Empyrion, load a single-player save, and type `!rename` in chat.
+## Dedicated server
 
-The final paths should be
+1. Stop the dedicated server and back up your save and any existing `Content/Mods/ScriptRename` folder.
+2. Extract the server ZIP into the dedicated server's `Content/Mods` directory. The `ScriptRename` folder should contain `ScriptRename.dll`, `RenameApi.dll` and `ScriptRename_Info.yaml`.
+3. Start the server. Check the dedicated and playfield logs for ScriptRename loading.
 
-    Content/Mods/ScriptRename/ScriptRename.dll
-    Content/Mods/ScriptRename/ScriptRename_Info.yaml
+The server component retains the legacy command-file interface. The 1.12 client viewer uses the game's native name update path. This package does not provide a server-only viewer.
 
-Choose a structure and group, select devices, enter a template, and review the preview before applying. Try a small group in a copied save first.
+## Each player
+
+1. Exit Empyrion completely and back up any existing `Content/Mods/ScriptRename` folder.
+2. Extract the client ZIP into the game installation's `Content/Mods` directory.
+3. Start Empyrion and join the server. Type `!rename` in chat. If the game does not deliver the chat event to the client mod, run `Content/Mods/ScriptRename/Open Mass Rename.cmd` while in game.
+4. Select a structure, group and device, then preview and confirm. Reopen the control panel to check the change. Start with one device.
+
+`device_names.tsv` is an optional local English label cache. To generate one from your installed scenario, run `python diagnostics/build_device_names.py --game-content "<game>\Content" --scenario "<scenario folder>" --output "<game>\Content\Mods\ScriptRename\device_names.tsv"` with the game closed. Without it the mod uses the game API or internal block names as a fallback.
 
 ## Troubleshooting
 
-- If `!rename` does nothing, check the game log for `Loaded Mod 'ScriptRename'`. Verify the folder and filenames above.
-- If the native dialog appears instead of the viewer, use the log's ScriptRename messages to diagnose the dialogue or viewer failure.
-- Game updates can change the internal interfaces used by the mod. Include the game build, mod version and relevant log lines in a bug report.
-- This release is for single-player. A dedicated server release is not included.
+Check the client log for `Loaded Mod 'ScriptRename'` and the version. If a native update fails, include the viewer result, game build and relevant ScriptRename log lines in a report. Native submission does not guarantee server acceptance. Verify names after reopening the panel or rejoining.

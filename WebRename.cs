@@ -28,6 +28,8 @@ namespace ScriptRename
         private Type dialogueType;
         private const string RenameState = "ScriptRename_Viewer";
         private object registeredStates;
+        private readonly MultiplayerRename multiplayer;
+        private readonly Dictionary<string, string> localLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         private sealed class Job
         {
@@ -40,7 +42,22 @@ namespace ScriptRename
         {
             this.api = api;
             this.execute = execute;
+            multiplayer = new MultiplayerRename(api);
+            try
+            {
+                string path = Path.Combine(directory, "device_names.tsv");
+                if (File.Exists(path))
+                    foreach (string line in File.ReadAllLines(path))
+                    {
+                        int separator = line.IndexOf('\t');
+                        if (separator > 0 && separator < line.Length - 1)
+                            localLabels[line.Substring(0, separator)] = line.Substring(separator + 1);
+                    }
+            }
+            catch (Exception ex) { api.LogWarning("ScriptRename: device label cache: " + ex.Message); }
         }
+
+        internal bool TakeOpenRequest() { return multiplayer.TakeOpenRequest(); }
 
         internal bool Open()
         {
@@ -195,9 +212,14 @@ namespace ScriptRename
         private void Refresh()
         {
             allowed.Clear();
+            var displayNames = new Dictionary<int, string>();
+            Type blockValueType = Type.GetType("Assembly-CSharp.DirectoryQueue, Assembly-CSharp", false);
+            ConstructorInfo blockValueConstructor = blockValueType == null ? null : blockValueType.GetConstructor(
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, new[] { typeof(uint) }, null);
             var mapping = api.Application.GetBlockAndItemMapping();
             var blockNames = (mapping ?? new Dictionary<string, int>()).GroupBy(k => k.Value)
-                .ToDictionary(g => g.Key, g => g.OrderBy(k => k.Key.Length).First().Key);
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(k => localLabels.ContainsKey(k.Key))
+                    .ThenBy(k => k.Key.Length).First().Key);
             var b = new StringBuilder("[");
             IPlayfield pf = api.ClientPlayfield;
             IPlayer player = api.Application.LocalPlayer;
@@ -228,8 +250,25 @@ namespace ScriptRename
                             bool active;
                             block.Get(out blockType, out shape, out rotation, out active);
                             string defaultName;
-                            if (!blockNames.TryGetValue(blockType, out defaultName)) defaultName = "Block " + blockType;
-                            else defaultName = Regex.Replace(defaultName, "([a-z0-9])([A-Z])", "$1 $2");
+                            if (!displayNames.TryGetValue(blockType, out defaultName))
+                            {
+                                defaultName = null;
+                                string internalName;
+                                if (blockNames.TryGetValue(blockType, out internalName))
+                                    localLabels.TryGetValue(internalName, out defaultName);
+                                try
+                                {
+                                    if (string.IsNullOrWhiteSpace(defaultName) && blockValueConstructor != null && api.PDA != null && blockType > 0)
+                                        defaultName = api.PDA.GetBlockName(blockValueConstructor.Invoke(new object[] { (uint)blockType }));
+                                }
+                                catch (Exception) { }
+                                if (string.IsNullOrWhiteSpace(defaultName))
+                                {
+                                    if (!blockNames.TryGetValue(blockType, out defaultName)) defaultName = "Block " + blockType;
+                                    else defaultName = Regex.Replace(defaultName, "([a-z0-9])([A-Z])", "$1 $2");
+                                }
+                                displayNames[blockType] = defaultName;
+                            }
                             string key = e.Id + "|" + pos.x + "|" + pos.y + "|" + pos.z;
                             if (!allowed.ContainsKey(key)) allowed[key] = new HashSet<string>();
                             allowed[key].Add(group.Key);
@@ -287,7 +326,7 @@ namespace ScriptRename
                         using (var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8)) body = reader.ReadToEnd();
                         var job = new Job { Text = body };
                         jobs.Enqueue(job);
-                        response = job.Done.WaitOne(10000) ? job.Result : "Timed out waiting for the game.";
+                        response = job.Done.WaitOne(600000) ? job.Result : "Timed out waiting for the game; check the devices before retrying.";
                     }
                     else response = html;
                     byte[] bytes = Encoding.UTF8.GetBytes(response ?? "");
@@ -302,10 +341,12 @@ namespace ScriptRename
 
         internal void Update()
         {
+            multiplayer.Update();
             Job job;
             while (jobs.TryDequeue(out job))
             {
                 var results = new List<string>();
+                var remote = new List<string>();
                 try
                 {
                     foreach (string line in (job.Text ?? "").Split('\n'))
@@ -325,12 +366,25 @@ namespace ScriptRename
                         var fresh = ScriptRenameMod.ReadDeviceGroups(e.Structure);
                         if (!fresh.Any(g => groups.Contains(g.Key) && g.Value.Contains(new VectorInt3(x, y, z))))
                         { results.Add("FAIL: group membership changed"); continue; }
-                        results.Add(execute(command));
+                        if (multiplayer.Enabled) remote.Add(command);
+                        else results.Add(execute(command));
                     }
                 }
                 catch (Exception ex) { results.Add("FAIL: " + ex.Message); }
-                job.Result = string.Join("\n", results.ToArray());
-                job.Done.Set();
+                if (remote.Count > 0)
+                {
+                    Job pending = job;
+                    multiplayer.Submit(remote, reply => {
+                        results.Add(reply);
+                        pending.Result = string.Join("\n", results.ToArray());
+                        pending.Done.Set();
+                    });
+                }
+                else
+                {
+                    job.Result = string.Join("\n", results.ToArray());
+                    job.Done.Set();
+                }
             }
         }
 

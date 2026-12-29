@@ -1,0 +1,5 @@
+Name: ScriptRename
+Description: "Server-side device naming API for EmpyrionScripting."
+Author: Luke / Freebuff
+Version: 1.11-chat-fallback-preview
+ModTargets: PfServer,Dedi

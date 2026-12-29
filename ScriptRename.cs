@@ -49,6 +49,9 @@ namespace ScriptRename
         private WebRename web;
         private volatile bool openFromChat;
         private volatile bool closeFromChat;
+        private volatile int renameChatSender;
+        private volatile int closeChatSender;
+        private DateTime lastRenameOpen = DateTime.MinValue;
 
         public void Init(IModApi modApi)
         {
@@ -103,11 +106,21 @@ namespace ScriptRename
 
         private void OnChatMessage(Eleon.MessageData message)
         {
-            IPlayer player = modApi.Application.LocalPlayer;
-            if (message == null || player == null || message.SenderEntityId != player.Id) return;
+            if (message == null) return;
             string text = (message.Text ?? "").Trim();
-            if (string.Equals(text, "!rename", StringComparison.OrdinalIgnoreCase)) openFromChat = true;
-            if (string.Equals(text, "!renameclose", StringComparison.OrdinalIgnoreCase)) closeFromChat = true;
+            if (!string.Equals(text, "!rename", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(text, "!renameclose", StringComparison.OrdinalIgnoreCase)) return;
+            Log("chat command received; sender " + message.SenderEntityId);
+            if (string.Equals(text, "!rename", StringComparison.OrdinalIgnoreCase))
+            {
+                renameChatSender = message.SenderEntityId;
+                openFromChat = true;
+            }
+            else
+            {
+                closeChatSender = message.SenderEntityId;
+                closeFromChat = true;
+            }
         }
 
         private void OnPlayfieldUnloading(IPlayfield pf)
@@ -124,14 +137,27 @@ namespace ScriptRename
             if (closeFromChat)
             {
                 closeFromChat = false;
-                if (web != null) web.CloseDialogue();
+                IPlayer player = modApi.Application.LocalPlayer;
+                if (player != null && (closeChatSender == 0 || closeChatSender == player.Id))
+                    if (web != null) web.CloseDialogue();
             }
             if (web != null) web.Update();
             if (dialog != null) dialog.Update();
+            if (web != null && web.TakeOpenRequest())
+            {
+                Log("server requested rename viewer");
+                OpenRename();
+            }
             if (openFromChat)
             {
                 openFromChat = false;
-                OpenRename();
+                IPlayer player = modApi.Application.LocalPlayer;
+                if (player != null && (renameChatSender == 0 || renameChatSender == player.Id))
+                {
+                    Log("opening rename for local player " + player.Id);
+                    OpenRename();
+                }
+                else Log("rename ignored: local player unavailable or sender differs");
             }
             DateTime now = DateTime.UtcNow;
             if (now < nextCheck) return;
@@ -192,6 +218,9 @@ namespace ScriptRename
 
         private void OpenRename()
         {
+            DateTime now = DateTime.UtcNow;
+            if (now - lastRenameOpen < TimeSpan.FromSeconds(3)) return;
+            lastRenameOpen = now;
             if (web == null || !web.Open())
                 if (dialog != null) dialog.Open();
         }
